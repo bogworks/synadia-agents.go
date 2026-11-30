@@ -14,9 +14,9 @@ SAP revision it implements and its conformance catalog result.
   sets no upper bound, so the instance is tracked, and its interval and offline threshold are read at the 24 hour
   ceiling (`MaxHeartbeatInterval`), as that constant's documentation says. See issue #93.
 - `identity.ParseHeader` now reads `v` before the v1 size cap and duplicate-member check. A header whose `v` is a
-  number other than 1 is absent (SAP §13.5.1) however large it is or whatever member it repeats, instead of being
-  refused with 400. A `v` 1 header, a header that is not JSON, one without `v`, and one whose `v` is not a number
-  are unchanged. See issue #94.
+  number other than 1 is absent (SAP §13.5.1) however large it is or whatever member other than `v` it repeats,
+  instead of being refused with 400. A `v` 1 header is unchanged. A repeated `v`, a header that is not JSON, one
+  without `v`, and one whose `v` is not a number are still refused with 400. See issue #94.
 
 ## [0.1.1] - 2026-11-24
 

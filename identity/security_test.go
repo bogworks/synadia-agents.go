@@ -550,6 +550,7 @@ func TestParseHeader_UnknownVIsDecidedFirst(t *testing.T) {
 		{"v 1, over the cap", strings.Replace(value, `"v":1`, `"v":1,"pad":"`+pad+`"`, 1), false},
 		{"v 1, repeated member", strings.Replace(value, `"v":1`, `"v":1,"x":1,"x":2`, 1), false},
 		{"v 1, repeated v", strings.Replace(value, `"v":1`, `"v":2,"v":1`, 1), false},
+		{"v 2 repeated", `{"v":2,"v":2}`, false},
 		{"not JSON", `not json`, false},
 		{"not JSON, large", strings.Repeat("x", 3000), false},
 		{"v missing", `{"account":"ACME"}`, false},

@@ -250,7 +250,7 @@ func ReadHeaderValue(hdr nats.Header) (value string, ok bool, err error) {
 // ParseHeader parses an Agent-Sender header value. It returns (nil, nil) for a
 // header whose v is a number other than 1: the receiver treats that as absent
 // (SAP §13.5.1). v is decided first, so such a header is absent whatever its
-// size and even if it repeats a member; the size cap and the duplicate-member
+// size and even if it repeats a member other than v; the size cap and the duplicate-member
 // check apply to v 1 only. The UTF-8 check applies to every header. A malformed header returns an *[Error] with code 400 that
 // matches [ErrMalformedHeader]. Malformed means: not valid JSON; an object that repeats a member name (also
 // under an escaped spelling); lacks v,
@@ -264,7 +264,7 @@ func ParseHeader(value string) (*SenderHeader, error) {
 		return nil, malformed("value is not valid UTF-8")
 	}
 	// Decide on v before the v1 rules. A header with an unknown v is absent
-	// (SAP §13.5.1), however large it is and whatever it repeats, so the size
+	// (SAP §13.5.1), however large it is and whatever other member it repeats, so the size
 	// cap and the duplicate-member check below run for v 1 only. readVersion
 	// applies none of those rules. It has no bound of its own: the value is
 	// already in memory, held by the NATS message and so limited by the
