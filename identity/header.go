@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -283,11 +284,7 @@ func ParseHeader(value string) (*SenderHeader, error) {
 		if err := json.Unmarshal(rawV, &v); err != nil {
 			return nil, malformed("`v` must be a JSON number")
 		}
-		f, err := v.Float64()
-		if err != nil {
-			return nil, malformed("`v` must be a JSON number")
-		}
-		if f != HeaderVersion {
+		if !jsonNumberIsOne(string(v)) {
 			return nil, nil // unknown version: absent
 		}
 	}
@@ -514,4 +511,46 @@ func hasLoneSurrogateEscape(value string) bool {
 		}
 	}
 	return false
+}
+
+// jsonNumberIsOne reports whether s, a valid JSON number, is exactly 1. It
+// reads the text: no float conversion (1.0000000000000001 would round to 1)
+// and no big-number arithmetic (1e1000000000 would cost memory).
+func jsonNumberIsOne(s string) bool {
+	if s == "" || s[0] == '-' {
+		return false
+	}
+	mant, expText := s, ""
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		mant, expText = s[:i], s[i+1:]
+	}
+	intPart, frac := mant, ""
+	if i := strings.IndexByte(mant, '.'); i >= 0 {
+		intPart, frac = mant[:i], mant[i+1:]
+	}
+	exp := 0
+	if expText != "" {
+		e, err := strconv.Atoi(expText) // accepts a leading + or -
+		if err != nil {
+			return false // out of range: not 1
+		}
+		exp = e
+	}
+	// An exponent larger than the text cannot bring the single 1 to 10^0,
+	// so it is not 1. This also keeps the arithmetic below from overflowing.
+	if exp > len(s) || exp < -len(s) {
+		return false
+	}
+	digits := intPart + frac
+	k := 0
+	for k < len(digits) && digits[k] == '0' {
+		k++
+	}
+	if k == len(digits) || digits[k] != '1' {
+		return false // zero, or the first significant digit is not 1
+	}
+	if strings.Trim(digits[k+1:], "0") != "" {
+		return false // a nonzero digit after the 1
+	}
+	return len(intPart)-k-1+exp == 0
 }
