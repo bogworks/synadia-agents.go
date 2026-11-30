@@ -394,7 +394,7 @@ func readVersion(value string) (raw json.RawMessage, count int, err error) {
 		if err := dec.Decode(&member); err != nil {
 			return nil, 0, err
 		}
-		if kt.(string) == "v" {
+		if k, _ := kt.(string); k == "v" {
 			raw = member
 			count++
 		}
