@@ -494,6 +494,7 @@ func TestDuplicateKeysRejectedInOtherIdentityJSON(t *testing.T) {
 // TestParseHeader_UnknownVIsDecidedFirst: SAP §13.5.1 treats a header with an
 // unknown v as absent. v is read before the v1 size cap and duplicate-member
 // check, so those rules never turn such a header into a 400. v 1 keeps them.
+// Invalid UTF-8 is malformed whatever the v.
 //
 // catalog: SAP-13.5.1-03
 func TestParseHeader_UnknownVIsDecidedFirst(t *testing.T) {
@@ -518,6 +519,8 @@ func TestParseHeader_UnknownVIsDecidedFirst(t *testing.T) {
 		{"v the string 1", `{"v":"1"}`, false},
 		{"v the string 2, large", `{"v":"2","pad":"` + pad + `"}`, false},
 		{"v null", `{"v":null}`, false},
+		{"v 2, invalid UTF-8", "{\"v\":2,\"x\":\"\xff\"}", false},
+		{"v 1, invalid UTF-8", strings.Replace(value, `"v":1`, "\"v\":1,\"x\":\"\xff\"", 1), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
