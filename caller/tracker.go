@@ -31,14 +31,6 @@ const (
 	maxHeartbeatField = 256
 )
 
-// intervalOK reports whether a heartbeat's interval_s is within
-// [agents.MaxHeartbeatInterval]. [agents.Heartbeat.Validate] has already ensured
-// it is
-// finite and positive.
-func intervalOK(hb agents.Heartbeat) bool {
-	return hb.IntervalS <= agents.MaxHeartbeatInterval.Seconds()
-}
-
 type trackerConfig struct {
 	slack        float64
 	logger       *slog.Logger
@@ -270,10 +262,6 @@ func (t *HeartbeatTracker) handle(m *nats.Msg) {
 		t.drop("heartbeat field too long")
 		return
 	}
-	if !intervalOK(hb) {
-		t.drop("heartbeat interval_s above the ceiling")
-		return
-	}
 	var sender *identity.Sender
 	if t.cfg.verify != nil {
 		opts := *t.cfg.verify
@@ -449,10 +437,6 @@ func (t *HeartbeatTracker) requiresSigned() bool { return t.cfg.verify != nil &&
 func (t *HeartbeatTracker) observe(hb agents.Heartbeat, subject string) {
 	if len(hb.InstanceID) > maxHeartbeatField || len(hb.Agent) > maxHeartbeatField ||
 		len(hb.Owner) > maxHeartbeatField || len(hb.Session) > maxHeartbeatField {
-		return
-	}
-	if !intervalOK(hb) {
-		t.drop("status interval_s above the ceiling")
 		return
 	}
 	b := Beat{Heartbeat: hb, Subject: subject, Name: agents.InstanceNameFromSubject(subject), ReceivedAt: time.Now(), FromStatus: true}
