@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -246,8 +248,10 @@ func ReadHeaderValue(hdr nats.Header) (value string, ok bool, err error) {
 }
 
 // ParseHeader parses an Agent-Sender header value. It returns (nil, nil) for a
-// well-formed header with an unknown v: the receiver treats that as absent
-// (SAP §13.5.1). A malformed header returns an *[Error] with code 400 that
+// header whose v is a number other than 1: the receiver treats that as absent
+// (SAP §13.5.1). v is decided first, so such a header is absent whatever its
+// size and even if it repeats a member; the size cap and the duplicate-member
+// check apply to v 1 only. The UTF-8 check applies to every header. A malformed header returns an *[Error] with code 400 that
 // matches [ErrMalformedHeader]. Malformed means: not valid JSON; an object that repeats a member name (also
 // under an escaped spelling); lacks v,
 // account or user; a field of the wrong shape; or sig without all of sub, ts
@@ -255,36 +259,48 @@ func ReadHeaderValue(hdr nats.Header) (value string, ok bool, err error) {
 //
 // The signature must be base64url without padding and decode to 64 bytes.
 func ParseHeader(value string) (*SenderHeader, error) {
-	if len(value) > MaxHeaderValueBytes {
-		return nil, malformed(fmt.Sprintf("value exceeds %d bytes", MaxHeaderValueBytes))
-	}
+	// Invalid UTF-8 is not JSON, so it is malformed whatever the v.
 	if !utf8.ValidString(value) {
 		return nil, malformed("value is not valid UTF-8")
 	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(value), &obj); err != nil || obj == nil {
+	// Decide on v before the v1 rules. A header with an unknown v is absent
+	// (SAP §13.5.1), however large it is and whatever it repeats, so the size
+	// cap and the duplicate-member check below run for v 1 only. readVersion
+	// applies none of those rules. It has no bound of its own: the value is
+	// already in memory, held by the NATS message and so limited by the
+	// server's max_payload, and the read allocates in proportion to it.
+	rawV, nV, err := readVersion(value)
+	if err != nil {
 		return nil, malformed("not a JSON object")
+	}
+	if nV == 0 {
+		return nil, malformed("`v` is missing")
+	}
+	if nV == 1 {
+		var v json.Number
+		if len(rawV) == 0 || (rawV[0] != '-' && (rawV[0] < '0' || rawV[0] > '9')) {
+			return nil, malformed("`v` must be a JSON number")
+		}
+		if err := json.Unmarshal(rawV, &v); err != nil {
+			return nil, malformed("`v` must be a JSON number")
+		}
+		if !jsonNumberIsOne(string(v)) {
+			return nil, nil // unknown version: absent
+		}
+	}
+	// A repeated v member is not a version to decide on; the v1 rules below
+	// refuse it as a repeated member.
+
+	// v is 1: the v1 rules apply.
+	if len(value) > MaxHeaderValueBytes {
+		return nil, malformed(fmt.Sprintf("value exceeds %d bytes", MaxHeaderValueBytes))
 	}
 	if err := checkNoDuplicateKeys([]byte(value)); err != nil {
 		return nil, malformed("a member name is repeated")
 	}
-
-	rawV, ok := obj["v"]
-	if !ok {
-		return nil, malformed("`v` is missing")
-	}
-	var v json.Number
-	if len(rawV) == 0 || (rawV[0] != '-' && (rawV[0] < '0' || rawV[0] > '9')) {
-		return nil, malformed("`v` must be a JSON number")
-	}
-	if err := json.Unmarshal(rawV, &v); err != nil {
-		return nil, malformed("`v` must be a JSON number")
-	}
-	if f, err := v.Float64(); err != nil || f != HeaderVersion {
-		if err != nil {
-			return nil, malformed("`v` must be a JSON number")
-		}
-		return nil, nil // unknown version: absent
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(value), &obj); err != nil || obj == nil {
+		return nil, malformed("not a JSON object")
 	}
 
 	str := func(key string, required bool) (string, bool, error) {
@@ -303,7 +319,6 @@ func ParseHeader(value string) (*SenderHeader, error) {
 	}
 
 	h := &SenderHeader{V: HeaderVersion}
-	var err error
 	if h.Account, _, err = str("account", true); err != nil {
 		return nil, err
 	}
@@ -356,6 +371,39 @@ func ParseHeader(value string) (*SenderHeader, error) {
 		}
 	}
 	return h, nil
+}
+
+// readVersion walks the top-level members of a JSON object and returns the raw
+// value of the member named v (compared after unescaping, so "\u0076" counts)
+// and how many members carry that name. It enforces no size cap and does not
+// refuse a repeated member. The error is non-nil when value is not one JSON
+// object.
+func readVersion(value string) (raw json.RawMessage, count int, err error) {
+	dec := json.NewDecoder(strings.NewReader(value))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, 0, fmt.Errorf("not a JSON object")
+	}
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return nil, 0, err
+		}
+		var member json.RawMessage
+		if err := dec.Decode(&member); err != nil {
+			return nil, 0, err
+		}
+		if k, _ := kt.(string); k == "v" {
+			raw = member
+			count++
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, 0, fmt.Errorf("not a JSON object")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, 0, fmt.Errorf("trailing data")
+	}
+	return raw, count, nil
 }
 
 // SignedInput returns the exact bytes a caller signs and a receiver rebuilds:
@@ -463,4 +511,46 @@ func hasLoneSurrogateEscape(value string) bool {
 		}
 	}
 	return false
+}
+
+// jsonNumberIsOne reports whether s, a valid JSON number, is exactly 1. It
+// reads the text: no float conversion (1.0000000000000001 would round to 1)
+// and no big-number arithmetic (1e1000000000 would cost memory).
+func jsonNumberIsOne(s string) bool {
+	if s == "" || s[0] == '-' {
+		return false
+	}
+	mant, expText := s, ""
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		mant, expText = s[:i], s[i+1:]
+	}
+	intPart, frac := mant, ""
+	if i := strings.IndexByte(mant, '.'); i >= 0 {
+		intPart, frac = mant[:i], mant[i+1:]
+	}
+	exp := 0
+	if expText != "" {
+		e, err := strconv.Atoi(expText) // accepts a leading + or -
+		if err != nil {
+			return false // out of range: not 1
+		}
+		exp = e
+	}
+	// An exponent larger than the text cannot bring the single 1 to 10^0,
+	// so it is not 1. This also keeps the arithmetic below from overflowing.
+	if exp > len(s) || exp < -len(s) {
+		return false
+	}
+	digits := intPart + frac
+	k := 0
+	for k < len(digits) && digits[k] == '0' {
+		k++
+	}
+	if k == len(digits) || digits[k] != '1' {
+		return false // zero, or the first significant digit is not 1
+	}
+	if strings.Trim(digits[k+1:], "0") != "" {
+		return false // a nonzero digit after the 1
+	}
+	return len(intPart)-k-1+exp == 0
 }
