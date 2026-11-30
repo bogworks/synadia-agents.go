@@ -178,28 +178,67 @@ func TestTracker_ListenersAndBounds(t *testing.T) {
 	})
 }
 
-// TestTracker_IntervalCeiling asserts that a heartbeat claiming an interval_s
-// above agents.MaxHeartbeatInterval is dropped (so it cannot hold a slot online for
-// years or overflow a duration), that one at the ceiling is kept, and that a
-// status reply is held to the same bound.
+// TestTracker_IntervalCeiling asserts that a heartbeat or status reply claiming
+// an interval_s above agents.MaxHeartbeatInterval is tracked, not dropped (SAP
+// §8.3 sets no upper bound), and that its offline threshold uses the 24 h
+// ceiling, so it can neither hold a slot online for years nor overflow a
+// duration. A non-positive interval_s still fails Validate and is dropped.
 func TestTracker_IntervalCeiling(t *testing.T) {
-	tr := newTestTracker(t)
-	feed(tr, "agents.hb.a.o.n", hbPayload("ok", "86400", ""))
-	if _, ok := tr.Liveness("ok"); !ok {
-		t.Fatal("a heartbeat at the ceiling was dropped")
+	ceiling := agents.MaxHeartbeatInterval
+	cases := []struct {
+		name     string
+		interval string
+		status   bool
+	}{
+		{"at the ceiling", "86400", false},
+		{"just over", "86401", false},
+		{"two days", "172800", false},
+		{"huge", "1e9", false},
+		{"overflow", "1e12", false},
+		{"status reply two days", "172800", true},
+		{"status reply overflow", "1e12", true},
 	}
-	for name, iv := range map[string]string{"just over": "86401", "huge": "1e9", "overflow": "1e12"} {
-		before := tr.Dropped()
-		feed(tr, "agents.hb.a.o.n", hbPayload("big-"+name, iv, ""))
-		if tr.Dropped() != before+1 {
-			t.Fatalf("%s: not dropped", name)
-		}
-		if _, ok := tr.Liveness("big-" + name); ok {
-			t.Fatalf("%s: tracked", name)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := newTestTracker(t)
+			before := tr.Dropped()
+			if tc.status {
+				hb, err := agents.DecodeHeartbeat(hbPayload("i1", tc.interval, ""))
+				if err != nil {
+					t.Fatal(err)
+				}
+				tr.observe(hb, "agents.status.a.o.n")
+			} else {
+				feed(tr, "agents.hb.a.o.n", hbPayload("i1", tc.interval, ""))
+			}
+			if tr.Dropped() != before {
+				t.Fatal("dropped")
+			}
+			l, ok := tr.Liveness("i1")
+			if !ok {
+				t.Fatal("not tracked")
+			}
+			if l.Interval != ceiling {
+				t.Fatalf("interval %v, want %v", l.Interval, ceiling)
+			}
+			at := func(age time.Duration) bool {
+				v, _ := tr.Liveness("i1", l.LastSeen.Add(age))
+				return v.Online
+			}
+			threshold := agents.OfflineThresholdFactor * ceiling
+			if !at(0) || !at(threshold) {
+				t.Fatal("not online within three ceilings")
+			}
+			if at(threshold + time.Nanosecond) {
+				t.Fatal("still online past three ceilings")
+			}
+		})
 	}
-	tr.observe(agents.Heartbeat{Agent: "a", Owner: "o", InstanceID: "st", TS: "2026-01-01T00:00:00Z", IntervalS: 1e12}, "agents.status.a.o.n")
-	if _, ok := tr.Liveness("st"); ok {
-		t.Fatal("a status reply above the ceiling was tracked")
+	for _, iv := range []string{"0", "-1"} {
+		tr := newTestTracker(t)
+		feed(tr, "agents.hb.a.o.n", hbPayload("bad", iv, ""))
+		if _, ok := tr.Liveness("bad"); ok || tr.Dropped() != 1 {
+			t.Fatalf("interval_s %s: tracked or not dropped", iv)
+		}
 	}
 }
