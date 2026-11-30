@@ -490,3 +490,95 @@ func TestDuplicateKeysRejectedInOtherIdentityJSON(t *testing.T) {
 		}
 	})
 }
+
+// TestParseHeader_VOneSpelledAsADecimal: v is compared to 1 by its text, so
+// 1.0 is version 1 and goes through the v1 rules.
+//
+// catalog: SAP-13.5.1-03
+func TestParseHeader_VOneSpelledAsADecimal(t *testing.T) {
+	good := signedMsg(t, subj, subj, []byte(payload), testNow, "n1")
+	value := strings.Replace(good.Header.Get(HeaderName), `"v":1`, `"v":1.0`, 1)
+	h, err := ParseHeader(value)
+	if err != nil || h == nil || h.V != HeaderVersion {
+		t.Fatalf("v 1.0: got %+v, %v; want a v1 header", h, err)
+	}
+	// And the v1 rules still apply to it.
+	if h, err := ParseHeader(strings.Replace(value, `"v":1.0`, `"v":1.0,"x":1,"x":2`, 1)); h != nil || err == nil {
+		t.Fatalf("v 1.0 with a repeated member: got %+v, %v; want 400", h, err)
+	}
+}
+
+// TestJSONNumberIsOne: the exact-equality test on a JSON number's text.
+//
+// catalog: SAP-13.5.1-03
+func TestJSONNumberIsOne(t *testing.T) {
+	for _, s := range []string{"1", "1.0", "1.000", "10e-1", "0.1e1", "100E-2", "1e0", "1E+0", "0.01e2", "1e-0", "0.0010e3"} {
+		if !jsonNumberIsOne(s) {
+			t.Errorf("%s: want exactly 1", s)
+		}
+	}
+	for _, s := range []string{"2", "0", "-0", "0.0", "0e5", "-1", "-1.0", "1.0000000000000001",
+		"0.9999999999999999999", "1e1000", "1e-1000", "11e-1", "10", "1e1", "2.5", "",
+		"1e1000000000", "1e99999999999999999999", "1e-99999999999999999999", "0.1", "1e-1"} {
+		if jsonNumberIsOne(s) {
+			t.Errorf("%s: want not 1", s)
+		}
+	}
+}
+
+// TestParseHeader_UnknownVIsDecidedFirst: SAP §13.5.1 treats a header with an
+// unknown v as absent. v is read before the v1 size cap and duplicate-member
+// check, so those rules never turn such a header into a 400. v 1 keeps them.
+// Invalid UTF-8 is malformed whatever the v.
+//
+// catalog: SAP-13.5.1-03
+func TestParseHeader_UnknownVIsDecidedFirst(t *testing.T) {
+	good := signedMsg(t, subj, subj, []byte(payload), testNow, "n1")
+	value := good.Header.Get(HeaderName)
+	pad := strings.Repeat("x", 3000)
+	cases := []struct {
+		name   string
+		value  string
+		absent bool // true: (nil, nil); false: 400 malformed
+	}{
+		{"v 2, 3000 bytes", `{"v":2,"pad":"` + pad + `"}`, true},
+		{"v 2, repeated member", `{"v":2,"x":1,"x":2}`, true},
+		{"v 2, large and repeated", `{"v":2,"x":"` + pad + `","x":1}`, true},
+		{"v 2.5", `{"v":2.5}`, true},
+		{"v 1e1000, past float64", `{"v":1e1000}`, true},
+		{"v 1.0000000000000001, not exactly 1", `{"v":1.0000000000000001}`, true},
+		{"v 1, over the cap", strings.Replace(value, `"v":1`, `"v":1,"pad":"`+pad+`"`, 1), false},
+		{"v 1, repeated member", strings.Replace(value, `"v":1`, `"v":1,"x":1,"x":2`, 1), false},
+		{"v 1, repeated v", strings.Replace(value, `"v":1`, `"v":2,"v":1`, 1), false},
+		{"v 2 repeated", `{"v":2,"v":2}`, false},
+		{"not JSON", `not json`, false},
+		{"not JSON, large", strings.Repeat("x", 3000), false},
+		{"v missing", `{"account":"ACME"}`, false},
+		{"v the string 1", `{"v":"1"}`, false},
+		{"v the string 2, large", `{"v":"2","pad":"` + pad + `"}`, false},
+		{"v null", `{"v":null}`, false},
+		{"v 2, invalid UTF-8", "{\"v\":2,\"x\":\"\xff\"}", false},
+		{"v 1, invalid UTF-8", strings.Replace(value, `"v":1`, "\"v\":1,\"x\":\"\xff\"", 1), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, err := ParseHeader(c.value)
+			if c.absent {
+				if h != nil || err != nil {
+					t.Fatalf("got %+v, %v; want absent (nil, nil)", h, err)
+				}
+				s, err := VerifyLive(withHeader(good, c.value), liveOpts())
+				if s != nil || err != nil {
+					t.Fatalf("VerifyLive: %+v, %v; want absent", s, err)
+				}
+				return
+			}
+			if h != nil || asError(t, err).Code != 400 || !errors.Is(err, ErrMalformedHeader) {
+				t.Fatalf("got %+v, %v; want 400 malformed", h, err)
+			}
+		})
+	}
+	if _, err := ParseHeader(value); err != nil {
+		t.Fatalf("the unaltered header: %v", err)
+	}
+}
