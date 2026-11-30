@@ -8,6 +8,12 @@ SAP revision it implements and its conformance catalog result.
 
 ## [Unreleased]
 
+### Fixed
+
+- The heartbeat tracker no longer drops a heartbeat or status reply whose `interval_s` is above 24 hours. SAP §8.3
+  sets no upper bound, so the instance is tracked, and its interval and offline threshold are read at the 24 hour
+  ceiling (`MaxHeartbeatInterval`), as that constant's documentation says. See issue #93.
+
 ## [0.1.1] - 2026-11-24
 
 SAP revision: 0.3 (spec commit `c48cea5f`), unchanged. Conformance: unchanged from 0.1.0; every obligation in
