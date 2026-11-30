@@ -490,3 +490,57 @@ func TestDuplicateKeysRejectedInOtherIdentityJSON(t *testing.T) {
 		}
 	})
 }
+
+// TestParseHeader_UnknownVIsDecidedFirst: SAP §13.5.1 treats a header with an
+// unknown v as absent. v is read before the v1 size cap and duplicate-member
+// check, so those rules never turn such a header into a 400. v 1 keeps them.
+// Invalid UTF-8 is malformed whatever the v.
+//
+// catalog: SAP-13.5.1-03
+func TestParseHeader_UnknownVIsDecidedFirst(t *testing.T) {
+	good := signedMsg(t, subj, subj, []byte(payload), testNow, "n1")
+	value := good.Header.Get(HeaderName)
+	pad := strings.Repeat("x", 3000)
+	cases := []struct {
+		name   string
+		value  string
+		absent bool // true: (nil, nil); false: 400 malformed
+	}{
+		{"v 2, 3000 bytes", `{"v":2,"pad":"` + pad + `"}`, true},
+		{"v 2, repeated member", `{"v":2,"x":1,"x":2}`, true},
+		{"v 2, large and repeated", `{"v":2,"x":"` + pad + `","x":1}`, true},
+		{"v 2.5", `{"v":2.5}`, true},
+		{"v 1, over the cap", strings.Replace(value, `"v":1`, `"v":1,"pad":"`+pad+`"`, 1), false},
+		{"v 1, repeated member", strings.Replace(value, `"v":1`, `"v":1,"x":1,"x":2`, 1), false},
+		{"v 1, repeated v", strings.Replace(value, `"v":1`, `"v":2,"v":1`, 1), false},
+		{"not JSON", `not json`, false},
+		{"not JSON, large", strings.Repeat("x", 3000), false},
+		{"v missing", `{"account":"ACME"}`, false},
+		{"v the string 1", `{"v":"1"}`, false},
+		{"v the string 2, large", `{"v":"2","pad":"` + pad + `"}`, false},
+		{"v null", `{"v":null}`, false},
+		{"v 2, invalid UTF-8", "{\"v\":2,\"x\":\"\xff\"}", false},
+		{"v 1, invalid UTF-8", strings.Replace(value, `"v":1`, "\"v\":1,\"x\":\"\xff\"", 1), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, err := ParseHeader(c.value)
+			if c.absent {
+				if h != nil || err != nil {
+					t.Fatalf("got %+v, %v; want absent (nil, nil)", h, err)
+				}
+				s, err := VerifyLive(withHeader(good, c.value), liveOpts())
+				if s != nil || err != nil {
+					t.Fatalf("VerifyLive: %+v, %v; want absent", s, err)
+				}
+				return
+			}
+			if h != nil || asError(t, err).Code != 400 || !errors.Is(err, ErrMalformedHeader) {
+				t.Fatalf("got %+v, %v; want 400 malformed", h, err)
+			}
+		})
+	}
+	if _, err := ParseHeader(value); err != nil {
+		t.Fatalf("the unaltered header: %v", err)
+	}
+}
