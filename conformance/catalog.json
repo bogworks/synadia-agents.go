@@ -3218,7 +3218,10 @@
    "summary": "A receiver ignores unknown header fields and treats an unknown v as absent.",
    "capability": "needs-configuration",
    "tests": [
-    "test/host:TestInterop_PeerWithoutIdentity"
+    "test/host:TestInterop_PeerWithoutIdentity",
+    "TestParseHeader_UnknownVIsDecidedFirst",
+    "TestParseHeader_VOneSpelledAsADecimal",
+    "TestJSONNumberIsOne"
    ],
    "status": "covered"
   },
