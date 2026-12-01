@@ -8,6 +8,11 @@ SAP revision it implements and its conformance catalog result.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-01
+
+SAP revision: 0.3 (spec commit `c48cea5f`), unchanged. Conformance: unchanged from 0.1.1; every obligation in
+`conformance/catalog.json` is covered by a linked test, and the mutation run kills every fault (docs/releases/v0.1.2.md).
+
 ### Fixed
 
 - The heartbeat tracker no longer drops a heartbeat or status reply whose `interval_s` is above 24 hours. SAP §8.3
