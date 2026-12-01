@@ -8,6 +8,19 @@ SAP revision it implements and its conformance catalog result.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-01
+
+SAP revision: 0.3 (spec commit `c48cea5f`), unchanged. Conformance: unchanged from 0.1.2; every obligation in
+`conformance/catalog.json` is covered by a linked test, and the mutation run kills every fault (docs/releases/v0.1.3.md).
+
+The code is the same as 0.1.2; its fixes are in the 0.1.2 section. Use 0.1.3, not 0.1.2.
+
+### Changed
+
+- 0.1.2 should not be used. It was tagged without a release: its release run stopped, so it has no release page and
+  no assets. `go.mod` now retracts v0.1.2, so the Go tools skip it and `go list -m -u` points to 0.1.3. The 0.1.2 tag
+  stays as it is.
+
 ## [0.1.2] - 2026-12-01
 
 SAP revision: 0.3 (spec commit `c48cea5f`), unchanged. Conformance: unchanged from 0.1.1; every obligation in
