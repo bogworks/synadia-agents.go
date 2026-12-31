@@ -31,8 +31,8 @@ const (
 	gateLabels  = "[self-hosted rh-gate]"
 )
 
-// gateJobs is the allowlist of jobs that may run on rh-gate: the pr-check aggregate and the two pull_request_target
-// gate workflows (label-reset.yml, adr-lint.yml), which check out and run no pull request code.
+// gateJobs is the allowlist of jobs that may run on rh-gate: the pr-check aggregate and the two gate
+// workflows (label-reset.yml, adr-lint.yml), which check out and run no pull request code.
 var gateJobs = map[string]bool{"pr-check": true, "changes": true, "label-reset": true, "adr-lint": true}
 
 // noPrCheck is the allowlist of workflow files that have no pr-check job: each is a single-job gate whose job is
@@ -489,14 +489,14 @@ func TestADRLint_skipsOnlyMergifyQueueDrafts(t *testing.T) {
 	}
 }
 
-// No job of a pull request from a fork starts by itself on our runners: a pull_request_target run waits for nobody's
-// approval, so every job of such a workflow must skip a fork.
-func TestPullRequestTarget_skipsForks(t *testing.T) {
+// Nothing of a pull request from a fork reaches our runners by itself: the two gate workflows skip a fork, and so does any
+// workflow on pull_request_target, which waits for nobody's approval.
+func TestGateWorkflows_skipForks(t *testing.T) {
 	files, err := filepath.Glob("../../.github/workflows/*.yml")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no workflows: %v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	n := 0
+	seen := 0
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		if err != nil {
@@ -506,18 +506,21 @@ func TestPullRequestTarget_skipsForks(t *testing.T) {
 		if err := yaml.Unmarshal(raw, &wf); err != nil {
 			t.Fatal(err)
 		}
-		if on, ok := wf.On.(map[string]any); !ok || on["pull_request_target"] == nil {
+		gate := filepath.Base(f) == "adr-lint.yml" || filepath.Base(f) == "label-reset.yml"
+		if gate {
+			seen++
+		}
+		if !gate && !strings.Contains(fmt.Sprint(wf.On), "pull_request_target") {
 			continue
 		}
 		for id, j := range wf.Jobs {
-			n++
 			if !strings.HasPrefix(j.If, "${{ github.event.pull_request.head.repo.full_name == github.repository") || strings.Contains(j.If, "||") {
 				t.Errorf("%s: job %s does not skip a pull request from a fork: if %q", filepath.Base(f), id, j.If)
 			}
 		}
 	}
-	if n == 0 {
-		t.Error("no pull_request_target job found: this test checks nothing")
+	if seen != 2 {
+		t.Errorf("found %d of the two gate workflows", seen)
 	}
 }
 
