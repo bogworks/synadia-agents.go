@@ -31,8 +31,8 @@ const (
 	gateLabels  = "[self-hosted rh-gate]"
 )
 
-// gateJobs is the allowlist of jobs that may run on rh-gate: the pr-check aggregate and the two pull_request_target
-// gate workflows (label-reset.yml, adr-lint.yml), which check out and run no pull request code.
+// gateJobs is the allowlist of jobs that may run on rh-gate: the pr-check aggregate and the two gate
+// workflows (label-reset.yml, adr-lint.yml), which check out and run no pull request code.
 var gateJobs = map[string]bool{"pr-check": true, "changes": true, "label-reset": true, "adr-lint": true}
 
 // noPrCheck is the allowlist of workflow files that have no pr-check job: each is a single-job gate whose job is
@@ -470,9 +470,11 @@ func TestADRLint_skipsOnlyMergifyQueueDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := wf.Jobs["adr-lint"].If
-	if !strings.HasPrefix(cond, "${{ !(") || !strings.HasSuffix(cond, ") }}") {
-		t.Fatalf("the adr-lint if must be a negated group, got %q", cond)
+	const ours = "${{ github.event.pull_request.head.repo.full_name == github.repository && "
+	if !strings.HasPrefix(cond, ours+"!(") || !strings.HasSuffix(cond, ") }}") {
+		t.Fatalf("the adr-lint if must be: not a fork, and a negated group; got %q", cond)
 	}
+	cond = strings.TrimPrefix(cond, ours)
 	for _, want := range []string{
 		"startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/')",
 		"github.event.pull_request.head.repo.full_name == github.repository",
@@ -484,6 +486,41 @@ func TestADRLint_skipsOnlyMergifyQueueDrafts(t *testing.T) {
 	}
 	if n := strings.Count(cond, "&&"); n != 2 || strings.Contains(cond, "||") {
 		t.Errorf("the three conditions must be joined by && only, got %q", cond)
+	}
+}
+
+// Nothing of a pull request from a fork reaches our runners by itself: the two gate workflows skip a fork, and so does any
+// workflow on pull_request_target, which waits for nobody's approval.
+func TestGateWorkflows_skipForks(t *testing.T) {
+	files, err := filepath.Glob("../../.github/workflows/*.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wf workflow
+		if err := yaml.Unmarshal(raw, &wf); err != nil {
+			t.Fatal(err)
+		}
+		gate := filepath.Base(f) == "adr-lint.yml" || filepath.Base(f) == "label-reset.yml"
+		if gate {
+			seen++
+		}
+		if !gate && !strings.Contains(fmt.Sprint(wf.On), "pull_request_target") {
+			continue
+		}
+		for id, j := range wf.Jobs {
+			if !strings.HasPrefix(j.If, "${{ github.event.pull_request.head.repo.full_name == github.repository") || strings.Contains(j.If, "||") {
+				t.Errorf("%s: job %s does not skip a pull request from a fork: if %q", filepath.Base(f), id, j.If)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("found %d of the two gate workflows", seen)
 	}
 }
 
