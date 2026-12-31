@@ -2,7 +2,7 @@ module github.com/bogworks/synadia-agents.go
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // v0.1.2 was tagged without a release (no release page, no assets); use v0.1.3.
 retract v0.1.2 // tagged without a release; use v0.1.3
