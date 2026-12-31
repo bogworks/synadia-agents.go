@@ -600,6 +600,10 @@ func TestMergify_mergeProtectionsMirrorTheQueueGates(t *testing.T) {
 		if got := evalMergify(t, r.If, attrs); got != c.applies {
 			t.Errorf("head %q author %q: rule applies = %v, want %v", c.head, c.author, got, c.applies)
 		}
+		attrs["from-fork"] = "true"
+		if evalMergify(t, r.If, attrs) {
+			t.Errorf("head %q author %q: rule applies to a pull request from a fork, so Mergify comments on it", c.head, c.author)
+		}
 	}
 }
 
@@ -640,6 +644,9 @@ func evalMergify(t *testing.T, c any, attrs map[string]string) bool {
 			t.Fatalf("unsupported condition key %q", k)
 		}
 	case string:
+		if v == "-from-fork" {
+			return attrs["from-fork"] != "true"
+		}
 		m := regexp.MustCompile(`^(-?)([a-z-]+) (~=|!=|=) (.+)$`).FindStringSubmatch(v)
 		if m == nil {
 			t.Fatalf("unsupported condition %q", v)

@@ -7,9 +7,9 @@ merge_queue:
   mode: serial
   max_parallel_checks: 1
 
-# An outside contributor's pull request (from a fork) waits for a person: never queued, and Mergify writes nothing on it.
+# An outside contributor's pull request (from a fork) waits for a person: never queued, and Mergify writes nothing on it, so
+# the rule under merge_protections leaves a fork out too (Mergify comments on every pull request a rule applies to). Only the queue may update main.
 merge_protections_settings:
-  post_comment: false
   auto_merge_conditions:
     - -from-fork
     - -draft
@@ -30,6 +30,7 @@ merge_protections:
   - name: review gates outside the queue
     description: A pull request to main merges, queue or not, only with an approval (or lead-approved) and no hold.
     if:
+      - -from-fork
       - base = main
       - not:
           and:
