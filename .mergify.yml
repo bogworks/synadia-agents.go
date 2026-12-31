@@ -7,8 +7,11 @@ merge_queue:
   mode: serial
   max_parallel_checks: 1
 
+# An outside contributor's pull request (from a fork) waits for a person: never queued, and Mergify writes nothing on it.
 merge_protections_settings:
+  post_comment: false
   auto_merge_conditions:
+    - -from-fork
     - -draft
     - label != hold
 
@@ -44,6 +47,7 @@ queue_rules:
     # every head, so a head without a green one cannot enter), the watcher's codex-review, and a recorded approval by the maintainer or the
     # lead's `lead-approved` label. Authorship is not a condition (agents push as the maintainer's login). `hold` is the brake.
     queue_conditions:
+      - -from-fork
       - base = main
       - -draft
       - -conflict
@@ -95,6 +99,7 @@ pull_request_rules:
         message: "A new commit was pushed after this approval, so it is dismissed: a maintainer approves the new head."
   - name: docs label when every changed file is docs/** or *.md
     conditions:
+      - -from-fork
       - base = main
       - "#files >= 1"
       - -files ~= ^(?!docs/|.*\.md$)
@@ -104,6 +109,7 @@ pull_request_rules:
           - docs
   - name: pipeline label when the pipeline changes
     conditions:
+      - -from-fork
       - base = main
       - files ~= ^(\.github/|\.mergify\.yml$|scripts/)
     actions:
@@ -112,6 +118,7 @@ pull_request_rules:
           - pipeline
   - name: label reverts critical
     conditions:
+      - -from-fork
       - base = main
       - title ~= (?i)^revert
     actions:
@@ -120,6 +127,7 @@ pull_request_rules:
           - critical
   - name: tell the author about a conflict
     conditions:
+      - -from-fork
       - base = main
       - conflict
       - -closed
@@ -131,6 +139,7 @@ pull_request_rules:
         message: "@{{author}} this pull request conflicts with main: rebase it onto origin/main and push; the review watcher reviews the new head."
   - name: tell the author about an ejection
     conditions:
+      - -from-fork
       - queue-dequeue-reason = checks-failed
     actions:
       comment:
