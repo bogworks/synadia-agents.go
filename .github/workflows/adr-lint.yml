@@ -18,6 +18,8 @@
 # request that changes this workflow or internal/cmd/adrlint is judged by the base branch's versions; its change takes
 # effect once it has merged. (The first pull request that adds internal/cmd/adrlint has no checker at its base: the
 # build step then skips, and the check passes only for that pull request.)
+# A pull request from a fork is skipped: nothing of an outside contributor is fetched onto a self-hosted runner before a
+# maintainer has looked at it. The skipped check is not a success, so the merge queue keeps such a pull request out.
 # This job runs on the gate runners ([self-hosted, rh-gate]); no GitHub-hosted runner is used. Its fork safety does not
 # depend on the runner: the trust logic above is the same wherever it runs. The body and the labels reach the tool
 # through env, never through the text of the shell script. A fork checkout may lack the base commit, so the base commit
@@ -27,7 +29,7 @@
 # Decision line, and the pull request they batch was judged on its own head. The skip is a job-level if that needs ALL of:
 # the head ref starts with mergify/merge-queue/, the head is in this same repository, and the pull request's author is the
 # Mergify bot (mergify[bot]). A pull request author controls the branch name, so the prefix alone would let anyone who can
-# push a branch bypass the check; a fork pull request, or a human's pull request on such a branch name, is still judged.
+# push a branch bypass the check; a human's pull request on such a branch name is still judged.
 # The fields are base-repository-trusted event fields (this runs on pull_request_target).
 name: adr-lint
 
@@ -44,7 +46,7 @@ concurrency:
 
 jobs:
   adr-lint:
-    if: ${{ !(startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'mergify[bot]') }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && !(startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'mergify[bot]') }}
     name: adr-lint
     runs-on: [self-hosted, rh-gate]
     timeout-minutes: 10

@@ -470,9 +470,11 @@ func TestADRLint_skipsOnlyMergifyQueueDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := wf.Jobs["adr-lint"].If
-	if !strings.HasPrefix(cond, "${{ !(") || !strings.HasSuffix(cond, ") }}") {
-		t.Fatalf("the adr-lint if must be a negated group, got %q", cond)
+	const ours = "${{ github.event.pull_request.head.repo.full_name == github.repository && "
+	if !strings.HasPrefix(cond, ours+"!(") || !strings.HasSuffix(cond, ") }}") {
+		t.Fatalf("the adr-lint if must be: not a fork, and a negated group; got %q", cond)
 	}
+	cond = strings.TrimPrefix(cond, ours)
 	for _, want := range []string{
 		"startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/')",
 		"github.event.pull_request.head.repo.full_name == github.repository",
@@ -484,6 +486,38 @@ func TestADRLint_skipsOnlyMergifyQueueDrafts(t *testing.T) {
 	}
 	if n := strings.Count(cond, "&&"); n != 2 || strings.Contains(cond, "||") {
 		t.Errorf("the three conditions must be joined by && only, got %q", cond)
+	}
+}
+
+// No job of a pull request from a fork starts by itself on our runners: a pull_request_target run waits for nobody's
+// approval, so every job of such a workflow must skip a fork.
+func TestPullRequestTarget_skipsForks(t *testing.T) {
+	files, err := filepath.Glob("../../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflows: %v", err)
+	}
+	n := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wf workflow
+		if err := yaml.Unmarshal(raw, &wf); err != nil {
+			t.Fatal(err)
+		}
+		if on, ok := wf.On.(map[string]any); !ok || on["pull_request_target"] == nil {
+			continue
+		}
+		for id, j := range wf.Jobs {
+			n++
+			if !strings.HasPrefix(j.If, "${{ github.event.pull_request.head.repo.full_name == github.repository") || strings.Contains(j.If, "||") {
+				t.Errorf("%s: job %s does not skip a pull request from a fork: if %q", filepath.Base(f), id, j.If)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no pull_request_target job found: this test checks nothing")
 	}
 }
 

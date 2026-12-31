@@ -10,7 +10,7 @@
 # Trust: pull_request_target gives a token that can edit labels on a pull request from a fork, and runs THIS file from
 # the base branch. So there is no checkout and nothing from the pull request is built, sourced or run; the only input
 # is the pull request number from the event, passed through env, never through the text of the script. A pull request
-# from a fork is therefore not skipped: its labels are reset like any other.
+# from a fork is skipped all the same (see the job's if).
 # It runs on the gate runners ([self-hosted, rh-gate]); no GitHub-hosted runner is used. If no runner with those labels
 # is online the job never starts, the label-reset check never appears and the queue condition keeps the pull request
 # out (fail closed).
@@ -31,6 +31,9 @@ concurrency:
 
 jobs:
   label-reset:
+    # Not for a fork: no job of an outside contributor's pull request starts by itself on a self-hosted runner. A skipped
+    # check is not a success, so the merge queue keeps it out.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     name: label-reset
     runs-on: [self-hosted, rh-gate]
     timeout-minutes: 5
