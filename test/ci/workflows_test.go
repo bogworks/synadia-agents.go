@@ -514,7 +514,9 @@ func TestGateWorkflows_skipForks(t *testing.T) {
 			continue
 		}
 		for id, j := range wf.Jobs {
-			if !strings.HasPrefix(j.If, "${{ github.event.pull_request.head.repo.full_name == github.repository") || strings.Contains(j.If, "||") {
+			// The whole expression is the comparison, or the comparison and more conditions: `... == false` or an `||` would let a fork in.
+			own := "${{ github.event.pull_request.head.repo.full_name == github.repository "
+			if (j.If != own+"}}" && !strings.HasPrefix(j.If, own+"&& ")) || strings.Contains(j.If, "||") {
 				t.Errorf("%s: job %s does not skip a pull request from a fork: if %q", filepath.Base(f), id, j.If)
 			}
 		}
@@ -600,6 +602,10 @@ func TestMergify_mergeProtectionsMirrorTheQueueGates(t *testing.T) {
 		if got := evalMergify(t, r.If, attrs); got != c.applies {
 			t.Errorf("head %q author %q: rule applies = %v, want %v", c.head, c.author, got, c.applies)
 		}
+		attrs["from-fork"] = "true"
+		if evalMergify(t, r.If, attrs) {
+			t.Errorf("head %q author %q: rule applies to a pull request from a fork, so Mergify comments on it", c.head, c.author)
+		}
 	}
 }
 
@@ -640,6 +646,9 @@ func evalMergify(t *testing.T, c any, attrs map[string]string) bool {
 			t.Fatalf("unsupported condition key %q", k)
 		}
 	case string:
+		if v == "-from-fork" {
+			return attrs["from-fork"] != "true"
+		}
 		m := regexp.MustCompile(`^(-?)([a-z-]+) (~=|!=|=) (.+)$`).FindStringSubmatch(v)
 		if m == nil {
 			t.Fatalf("unsupported condition %q", v)
