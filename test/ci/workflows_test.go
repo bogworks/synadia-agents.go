@@ -516,7 +516,7 @@ func TestGateWorkflows_skipForks(t *testing.T) {
 		for id, j := range wf.Jobs {
 			// The whole expression is the comparison, or the comparison and more conditions: `... == false` or an `||` would let a fork in.
 			own := "${{ github.event.pull_request.head.repo.full_name == github.repository "
-			if !(j.If == own+"}}" || strings.HasPrefix(j.If, own+"&& ")) || strings.Contains(j.If, "||") {
+			if (j.If != own+"}}" && !strings.HasPrefix(j.If, own+"&& ")) || strings.Contains(j.If, "||") {
 				t.Errorf("%s: job %s does not skip a pull request from a fork: if %q", filepath.Base(f), id, j.If)
 			}
 		}
