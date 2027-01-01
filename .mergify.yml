@@ -4,7 +4,6 @@
 # TypeScript and Python SDKs in both directions), the label-reset and adr-lint workflow jobs, and the codex-review
 # commit status the review watcher posts.
 merge_queue:
-  mode: serial
   max_parallel_checks: 1
 
 # An outside contributor's pull request (from a fork) waits for a person: never queued, and Mergify writes nothing on it, so
