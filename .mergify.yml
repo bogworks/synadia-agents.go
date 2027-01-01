@@ -8,8 +8,11 @@ merge_queue:
   max_parallel_checks: 1
 
 # An outside contributor's pull request (from a fork) waits for a person: never queued, and Mergify writes nothing on it, so
-# the rule under merge_protections leaves a fork out too (Mergify comments on every pull request a rule applies to). Only the queue may update main.
+# the rule under merge_protections leaves a fork out too. Only the queue may update main.
+# post_comment: Mergify's own comment says a pull request is ready to merge while the queue still waits for our reviews, so only its
+# check reports.
 merge_protections_settings:
+  post_comment: false
   auto_merge_conditions:
     - -from-fork
     - -draft
